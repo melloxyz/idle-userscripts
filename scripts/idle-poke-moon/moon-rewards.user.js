@@ -1,0 +1,337 @@
+// ==UserScript==
+// @name         Idle Poke Moon | Resgate de Recompensas
+// @version      1.0.0
+// @description  Resgate de missões, trilhas do Moon Pass e diárias/semanais, sem compras.
+// @author       João Mello (@mxrvit)
+// @match        https://idlepokemoon.com.br/play*
+// @run-at       document-idle
+// @grant        none
+// ==/UserScript==
+
+(() => {
+  'use strict';
+
+  // Contrato de API fornecido pelo autor. Uso condicionado à autorização do jogo.
+  if (location.origin !== 'https://idlepokemoon.com.br' ||
+      !location.pathname.startsWith('/play') ||
+      window.__mxrvitMoonRewardsV1) return;
+  window.__mxrvitMoonRewardsV1 = true;
+
+  const KEY = 'mxrvit.moonRewards.settings.v1';
+  const ID = 'mxrvit-moon-rewards';
+  const DEFAULTS = { auto: false, minutes: 15, quests: true };
+  const ALLOWED = new Set(['moonClaimMissions', 'moonClaimAll', 'questclaim']);
+  const clamp = value => {
+    const n = Number(value);
+    return value === '' || !Number.isFinite(n)
+      ? DEFAULTS.minutes : Math.min(120, Math.max(2, Math.round(n)));
+  };
+  let settings = { ...DEFAULTS };
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || '{}') || {};
+    settings = {
+      auto: saved.auto === true,
+      minutes: clamp(saved.minutes ?? DEFAULTS.minutes),
+      quests: saved.quests !== false
+    };
+  } catch { /* Armazenamento indisponível ou configuração antiga. */ }
+
+  let running = false;
+  let timer = null;
+  let stopped = false;
+
+  const make = (tag, id, text) => {
+    const el = document.createElement(tag);
+    if (id) el.id = id;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  };
+  const panel = make('section', 'moon-rewards-panel');
+  panel.setAttribute('aria-label', 'Resgate de recompensas do Moon');
+  const title = make('h3', null, 'Moon Rewards');
+  const subtitle = make('p', null, 'Moon Pass • Diárias e semanais');
+  subtitle.className = 'mr-muted';
+  const button = make('button', 'moon-rewards-now', 'Resgatar tudo agora');
+  button.type = 'button';
+
+  const checkbox = (id, labelText, checked) => {
+    const label = make('label');
+    label.className = 'mr-row';
+    const input = make('input', id);
+    input.type = 'checkbox';
+    input.checked = checked;
+    label.append(make('span', null, labelText), input);
+    return { label, input };
+  };
+  const { label: autoLabel, input: autoInput } =
+    checkbox('moon-rewards-auto', 'Automático', settings.auto);
+  const { label: questsLabel, input: questsInput } =
+    checkbox('moon-rewards-quests', 'Incluir diárias/semanais', settings.quests);
+  const intervalLabel = make('label');
+  intervalLabel.className = 'mr-row';
+  const interval = make('input', 'moon-rewards-interval');
+  interval.type = 'number';
+  interval.min = '2';
+  interval.max = '120';
+  interval.step = '1';
+  interval.value = String(settings.minutes);
+  intervalLabel.append(make('span', null, 'Intervalo (min)'), interval);
+
+  const status = make('p', 'moon-rewards-status', 'Aguardando resgate.');
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  const next = make('p', 'moon-rewards-next');
+  next.className = 'mr-muted';
+  const note = make('p', null, 'Prêmios das trilhas vão para o Correio. Outfit com escolha de versão: resgate manual.');
+  note.className = 'mr-muted mr-note';
+  const footer = make('footer', null, 'Criado por João Mello (@mxrvit)');
+  panel.append(title, subtitle, button, autoLabel, intervalLabel, questsLabel, status, next, note, footer);
+
+  const css = make('style', 'moon-rewards-style');
+  css.textContent = `
+    #moon-rewards-panel{box-sizing:border-box;width:min(318px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:16px;border:1px solid #413355;border-radius:12px;background:#181322;color:#f6f2ff;font:13px/1.45 system-ui,sans-serif;text-align:left;box-shadow:0 12px 40px #0007}
+    #moon-rewards-panel.mr-floating{position:fixed;top:12px;right:12px;z-index:2147483000}
+    #moon-rewards-panel *{box-sizing:border-box}
+    #moon-rewards-panel h3{font:700 18px/1.2 system-ui,sans-serif;margin:0;color:#f6f2ff}
+    #moon-rewards-panel p{margin:6px 0}
+    #moon-rewards-panel .mr-muted{color:#c5b9d4;font-size:11px}
+    #moon-rewards-panel button{appearance:none;width:100%;margin:12px 0;padding:11px 8px;border:1px solid #9674ed;border-radius:8px;background:#7046cc;color:#fff;font:650 13px system-ui,sans-serif;cursor:pointer}
+    #moon-rewards-panel button:disabled{opacity:.6;cursor:wait}
+    #moon-rewards-panel .mr-row{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:36px;border-bottom:1px solid #342a44;color:#f6f2ff}
+    #moon-rewards-panel input[type=checkbox]{appearance:none;width:37px;height:22px;border:1px solid #716080;border-radius:12px;background:#393142;position:relative;cursor:pointer;margin:0;flex-shrink:0}
+    #moon-rewards-panel input[type=checkbox]::before{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#c5b9d4;transition:transform .15s}
+    #moon-rewards-panel input[type=checkbox]:checked{background:#7954d5;border-color:#9674ed}
+    #moon-rewards-panel input[type=checkbox]:checked::before{transform:translateX(15px);background:white}
+    #moon-rewards-panel input[type=number]{width:65px;border-radius:6px;border:1px solid #716080;background:#251d32;color:#fff;padding:4px;font:inherit;text-align:center}
+    #moon-rewards-panel input:focus-visible,#moon-rewards-panel button:focus-visible{outline:2px solid #e8bb65;outline-offset:2px}
+    #moon-rewards-status{margin-top:12px!important;padding:9px;border-radius:7px;background:#282036;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+    #moon-rewards-status[data-kind=error]{color:#ffb4b4}
+    #moon-rewards-status[data-kind=ok]{color:#b8eed0}
+    #moon-rewards-panel .mr-note{border-top:1px solid #342a44;padding-top:10px}
+    #moon-rewards-panel footer{font-size:10px;color:#aa9cbf;text-align:center;padding-top:7px}
+  `;
+  (document.head || document.body).append(css);
+
+  function giftIcon() {
+    const canvas = make('canvas');
+    canvas.width = canvas.height = 32;
+    const c = canvas.getContext('2d');
+    if (!c) return canvas;
+    c.fillStyle = '#251939';
+    c.fillRect(0, 0, 32, 32);
+    c.fillStyle = '#9664e7';
+    c.fillRect(5, 13, 22, 15);
+    c.fillStyle = '#b58cf7';
+    c.fillRect(3, 9, 26, 6);
+    c.fillStyle = '#eab95a';
+    c.fillRect(13, 9, 6, 19);
+    c.fillRect(5, 19, 22, 3);
+    c.strokeStyle = '#f6d78e';
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.moveTo(16, 10);
+    c.bezierCurveTo(4, 10, 7, 0, 12, 4);
+    c.lineTo(16, 10);
+    c.bezierCurveTo(28, 10, 25, 0, 20, 4);
+    c.closePath();
+    c.stroke();
+    return canvas;
+  }
+  let docked = false;
+  try {
+    const dock = window.__kjdMoonDockV2;
+    if (dock && typeof dock.register === 'function') {
+      docked = dock.register(ID, 'Moon Rewards', giftIcon(), panel) !== false;
+    }
+  } catch { /* Sem dock, mantém o painel independente. */ }
+  if (!docked) {
+    panel.classList.add('mr-floating');
+    document.body.append(panel);
+  }
+
+  function persist() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(settings));
+    } catch {
+      next.textContent = 'Configurações válidas somente nesta sessão.';
+    }
+  }
+  function show(text, kind = 'info') {
+    status.dataset.kind = kind;
+    status.textContent = `${text} · ${new Date().toLocaleTimeString('pt-BR')}`;
+  }
+  function cancelTimer() {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  }
+  function schedule() {
+    cancelTimer();
+    if (!settings.auto || stopped) {
+      next.textContent = 'Automático desativado.';
+      return;
+    }
+    if (running) {
+      next.textContent = 'Próximo ciclo após concluir o atual.';
+      return;
+    }
+    const ms = settings.minutes * 60_000;
+    const at = new Date(Date.now() + ms);
+    next.textContent = `Próximo resgate: ${at.toLocaleTimeString('pt-BR')} (${settings.minutes} min)`;
+    timer = setTimeout(() => {
+      timer = null;
+      if (settings.auto && !stopped) return claim();
+    }, ms);
+  }
+
+  function makeError(message) { return new Error(message); }
+  function readToken() {
+    try { return localStorage.getItem('pmi_token'); }
+    catch { return null; }
+  }
+
+  // Apenas mensagens inequivocamente relacionadas a ausência de recompensas.
+  // Erros desconhecidos não são ignorados: interrompem o ciclo.
+  function isEmptyError(err, action) {
+    if (!['moonClaimMissions', 'moonClaimAll', 'questclaim'].includes(action)) return false;
+    if (typeof err !== 'string') return false;
+    const s = err.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    return /^(?:nada (?:pronto |disponivel )?(?:para|a) resgatar|nenhum(?:a)? (?:missao|missoes|premio|premios|recompensa|recompensas|resgate) (?:pront[oa]s?|disponive(?:l|is)|(?:para|a) resgatar)|(?:missao|recompensa|premio) ja resgatad[oa]|ja resgatad[oa]|no (?:rewards?|missions?|quests?) (?:to claim|available)|nothing to claim)\s*(?:para resgatar)?[.!]?$/i.test(s);
+  }
+
+  async function request(token, action, questId) {
+    if (!token || readToken() !== token) throw makeError('Sessão alterada ou desconectada.');
+    const method = action === 'quests' ? 'GET' : 'POST';
+    let url;
+    const options = {
+      method, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+      referrerPolicy: 'no-referrer', headers: { Accept: 'application/json' }
+    };
+    if (method === 'GET') {
+      url = new URL('/api/quests', location.origin);
+      url.searchParams.set('token', token);
+    } else {
+      if (!ALLOWED.has(action)) throw makeError('Ação não permitida.');
+      url = new URL('/api/action', location.origin);
+      options.headers['Content-Type'] = 'application/json';
+      const payload = { token, action };
+      if (action === 'questclaim') {
+        if (typeof questId !== 'string' && typeof questId !== 'number') throw makeError('ID de missão inválido.');
+        payload.id = questId;
+      }
+      options.body = JSON.stringify(payload);
+    }
+    const controller = new AbortController();
+    options.signal = controller.signal;
+    const timeout = setTimeout(() => controller.abort(), 20_000);
+    try {
+      let response;
+      try { response = await fetch(url.href, options); }
+      catch { throw makeError('Falha de conexão ou tempo limite. Confira antes de tentar novamente.'); }
+      if (response.status === 401 || response.status === 403) throw makeError('Sessão não autorizada.');
+      if (response.status === 429) throw makeError('O servidor limitou as requisições. Aguarde.');
+      if (!response.ok) throw makeError(`Resposta HTTP ${response.status}.`);
+      let data;
+      try { data = await response.json(); }
+      catch { throw makeError('O servidor não retornou JSON válido.'); }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw makeError('Resposta inesperada.');
+      if (data.err) {
+        if (isEmptyError(data.err, action)) return { empty: true };
+        // Não mostra o conteúdo bruto da resposta: pode conter dados de sessão.
+        throw makeError(`O jogo recusou a operação (${action}).`);
+      }
+      return data;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function claim() {
+    if (running || stopped) return;
+    cancelTimer();
+    running = true;
+    button.disabled = true;
+    const includeQuests = settings.quests;
+    const token = readToken();
+    let mp = 0, tracks = 0, quests = 0;
+    let stage = 'sessão';
+    const summary = () => [
+      mp > 0 ? `+${mp} MP` : null,
+      tracks > 0 ? `${tracks} prêmio(s) de trilha no Correio` : null,
+      quests > 0 ? `${quests} diária(s)/semanal(is)` : null
+    ].filter(Boolean).join(' • ');
+    try {
+      if (!token) throw makeError('Entre no jogo antes de resgatar.');
+      stage = 'missões do Moon Pass';
+      show('Resgatando missões do Moon Pass...');
+      const missions = await request(token, 'moonClaimMissions');
+      if (!missions.empty) {
+        const gained = Number(missions.missoes?.mp);
+        if (!Number.isFinite(gained) || gained < 0) throw makeError('Formato de MP não reconhecido.');
+        mp = gained;
+      }
+
+      stage = 'trilhas do Moon Pass';
+      show('Resgatando prêmios das trilhas...');
+      const rewards = await request(token, 'moonClaimAll');
+      if (!rewards.empty) {
+        if (!Array.isArray(rewards.resgatados)) throw makeError('Formato de prêmios não reconhecido.');
+        tracks = rewards.resgatados.length;
+      }
+
+      if (includeQuests) {
+        stage = 'diárias/semanais';
+        show('Conferindo diárias e semanais...');
+        const response = await request(token, 'quests');
+        if (!Array.isArray(response.lista)) throw makeError('Lista de missões não reconhecida.');
+        const seen = new Set();
+        for (const q of response.lista) {
+          if (!q || q.pronta !== true || q.resgatada !== false || q.travada !== false) continue;
+          if ((typeof q.id !== 'string' && typeof q.id !== 'number') || seen.has(String(q.id))) continue;
+          seen.add(String(q.id));
+          const result = await request(token, 'questclaim', q.id);
+          if (!result.empty) quests++;
+        }
+      }
+      show(summary() || 'Nada pronto para resgatar agora', 'ok');
+    } catch (err) {
+      const partial = summary();
+      // Sem tentativas automáticas após uma falha, evitando chamadas repetidas.
+      settings.auto = false;
+      autoInput.checked = false;
+      persist();
+      show(`Erro em ${stage}: ${err instanceof Error ? err.message : 'Falha inesperada.'}${partial ? ' | Confirmado: ' + partial : ''}`, 'error');
+    } finally {
+      running = false;
+      button.disabled = false;
+      schedule();
+    }
+  }
+
+  button.addEventListener('click', claim);
+  autoInput.addEventListener('change', () => {
+    settings.auto = autoInput.checked === true;
+    persist();
+    schedule();
+  });
+  interval.addEventListener('change', () => {
+    settings.minutes = clamp(interval.value);
+    interval.value = String(settings.minutes);
+    persist();
+    schedule();
+  });
+  questsInput.addEventListener('change', () => {
+    settings.quests = questsInput.checked === true;
+    persist();
+  });
+  window.addEventListener('pagehide', event => {
+    // A página saiu; não agenda novos ciclos. BFCache é reativado em pageshow.
+    stopped = true;
+    cancelTimer();
+  });
+  window.addEventListener('pageshow', () => {
+    stopped = false;
+    schedule();
+  });
+
+  schedule();
+})();

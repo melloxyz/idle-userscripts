@@ -5,18 +5,22 @@ const fs=require('node:fs');
 const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../scripts/idle-poke-moon/moon-rewards.user.js'),'utf8');
 
-function boot(mode='dock') {
+function boot(mode='dock', savedPosition) {
   const elements=[], calls=[], buttons=[], appended=[], storage=new Map([['pmi_token','mock-only']]);
+  if(savedPosition)storage.set('mxrvit.moonRewards.position.v1',JSON.stringify(savedPosition));
+  const windowEvents={};
   class Element {
     constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.listeners={};this.style={};this.dataset={};this.hidden=false;const classes=new Set();this.classList={add:x=>classes.add(x),contains:x=>classes.has(x)};elements.push(this)}
     append(...els){for(const e of els){this.children.push(e);e.parentNode=this;appended.push(e)}}
     setAttribute(k,v){this[k]=v}
     addEventListener(k,v){this.listeners[k]=v}
+    getBoundingClientRect(){return {left:parseFloat(this.style.left)||12,top:parseFloat(this.style.top)||12,width:300,height:340}}
+    setPointerCapture(){}
     getContext(){return new Proxy({},{get:()=>()=>{},set:()=>true})}
   }
   const body=new Element('body'),head=new Element('head');
   const document={body,head,createElement:t=>new Element(t),getElementById:id=>elements.find(e=>e.id===id)};
-  const ctx={document,location:new URL('https://idlepokemoon.com.br/play'),URL,AbortController,Date,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},setTimeout:()=>1,clearTimeout(){},addEventListener(){},fetch:async(url,opts)=>{
+  const ctx={document,location:new URL('https://idlepokemoon.com.br/play'),URL,AbortController,Date,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},innerWidth:900,innerHeight:700,setTimeout:()=>1,clearTimeout(){},addEventListener(k,v){windowEvents[k]=v},fetch:async(url,opts)=>{
     const p=new URL(url),data=opts.body?JSON.parse(opts.body):null;
     assert.equal(p.origin,'https://idlepokemoon.com.br');
     calls.push(data?.action||p.pathname);
@@ -36,7 +40,7 @@ function boot(mode='dock') {
   }};
   vm.createContext(ctx);
   vm.runInContext(source,ctx);
-  return {document,ctx,calls,buttons,panel:document.getElementById('moon-rewards-panel'),elements,rerun:()=>vm.runInContext(source,ctx)};
+  return {document,ctx,calls,buttons,storage,windowEvents,panel:document.getElementById('moon-rewards-panel'),elements,rerun:()=>vm.runInContext(source,ctx)};
 }
 
 test('dock controls a mounted, positioned panel on every click',()=>{
@@ -64,4 +68,26 @@ test('manual claim retains the same order and quest filters',async()=>{
   await r.document.getElementById('moon-rewards-now').listeners.click();
   assert.deepEqual(r.calls,['moonClaimMissions','moonClaimAll','/api/quests','questclaim']);
   assert.match(r.document.getElementById('moon-rewards-status').textContent,/40 MP/);
+});
+
+test('dragging the title moves the panel and persists its position',()=>{
+  const r=boot();
+  r.buttons[0]();
+  const handle=r.document.getElementById('moon-rewards-drag');
+  assert.ok(handle,'drag handle exists');
+  const pointer=(clientX,clientY)=>({pointerId:1,button:0,clientX,clientY,preventDefault(){}});
+  handle.listeners.pointerdown(pointer(40,40));
+  handle.listeners.pointermove(pointer(140,160));
+  handle.listeners.pointerup(pointer(140,160));
+  assert.equal(r.panel.style.left,'112px');
+  assert.equal(r.panel.style.top,'132px');
+  assert.deepEqual(JSON.parse(r.storage.get('mxrvit.moonRewards.position.v1')),{x:112,y:132});
+  assert.equal(r.calls.length,0);
+});
+test('stored position is restored and clamped to the viewport',()=>{
+  const r=boot('absent',{x:1800,y:1500});
+  assert.equal(r.panel.style.left,'592px'); assert.equal(r.panel.style.top,'352px');
+  r.ctx.innerWidth=450;r.ctx.innerHeight=400;
+  r.windowEvents.resize();
+  assert.equal(r.panel.style.left,'142px');assert.equal(r.panel.style.top,'52px');
 });

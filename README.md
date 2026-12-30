@@ -6,16 +6,16 @@ Coleção de userscripts de João Mello (@mxrvit) para jogos idle de navegador.
 
 | Jogo | Script | Versão | Instalação |
 | --- | --- | --- | --- |
-| Idle Poke Moon | Moon Rewards | 1.0.1 | [Raw .user.js](https://raw.githubusercontent.com/melloxyz/idle-userscripts/main/scripts/idle-poke-moon/moon-rewards.user.js) |
+| Idle Poke Moon | Moon Rewards | 1.0.2 | [Raw .user.js](https://raw.githubusercontent.com/melloxyz/idle-userscripts/main/scripts/idle-poke-moon/moon-rewards.user.js) |
 
 ### Moon Rewards
 
-Resgata missões e trilhas do Moon Pass e, opcionalmente, diárias e semanais prontas. Modo manual ou automático (2 a 120 minutos), desativado por padrão. Não compra níveis, trilhas ou outros itens. Outfits com escolha de versão continuam manuais.
+Resgata missões e trilhas do Moon Pass e, opcionalmente, diárias e semanais prontas. Modo manual ou automático (2 a 120 minutos), desativado por padrão. Não compra níveis, trilhas ou outros itens. Outfits com escolha de versão continuam manuais. Arraste o cabeçalho para mover o painel; a posição é salva localmente.
 
 - **Tampermonkey:** abra o link Raw e confirme a instalação na extensão.
 - **MoonTools:** copie o link Raw para Ajustes → Automações.
 - **Privacidade:** o script usa a sessão do próprio jogo e envia requisições somente para o domínio oficial. Não registra nem transmite credenciais a terceiros.
-- **Validação:** 13 cenários simulados na v1.0.0 e 4 testes de regressão na v1.0.1; integração real ainda não validada.
+- **Validação:** 13 cenários simulados na v1.0.0 e 6 testes de regressão na v1.0.2; integração real ainda não validada.
 
 O uso depende da autorização do jogo. Consulte os [termos do Idle Poke Moon](https://idlepokemoon.com.br/termos). Projeto independente, sem afiliação oficial.
 

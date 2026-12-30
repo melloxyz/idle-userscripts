@@ -1,5 +1,11 @@
 # Changelog
 
+## Moon Rewards 1.0.2
+
+- Painel arrastável pelo cabeçalho, com suporte às setas do teclado.
+- Posição salva localmente e limitada às dimensões da tela.
+- Dois testes adicionais de movimentação e restauração de posição.
+
 ## Moon Rewards 1.0.1
 
 - Corrige a montagem e a posição do painel antes de registrar o ícone no dock do MoonTools.

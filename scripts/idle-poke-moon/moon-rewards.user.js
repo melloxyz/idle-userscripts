@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Idle Poke Moon | Resgate de Recompensas
-// @version      1.0.1
+// @version      1.0.2
 // @description  Resgate de missões, trilhas do Moon Pass e diárias/semanais, sem compras.
 // @author       João Mello (@mxrvit)
 // @match        https://idlepokemoon.com.br/play*
@@ -19,6 +19,7 @@
 
   const KEY = 'mxrvit.moonRewards.settings.v1';
   const ID = 'mxrvit-moon-rewards';
+  const POSITION_KEY = 'mxrvit.moonRewards.position.v1';
   const DEFAULTS = { auto: false, minutes: 15, quests: true };
   const ALLOWED = new Set(['moonClaimMissions', 'moonClaimAll', 'questclaim']);
   const clamp = value => {
@@ -48,7 +49,10 @@
   };
   const panel = make('section', 'moon-rewards-panel');
   panel.setAttribute('aria-label', 'Resgate de recompensas do Moon');
-  const title = make('h3', null, 'Moon Rewards');
+  const title = make('h3', 'moon-rewards-drag', 'Moon Rewards');
+  title.tabIndex = 0;
+  title.title = 'Arraste para mover ou use as setas do teclado';
+  title.setAttribute('aria-label', 'Moon Rewards. Arraste ou use as setas para mover o painel.');
   const subtitle = make('p', null, 'Moon Pass • Diárias e semanais');
   subtitle.className = 'mr-muted';
   const button = make('button', 'moon-rewards-now', 'Resgatar tudo agora');
@@ -94,6 +98,10 @@
     #moon-rewards-panel[hidden]{display:none!important}
     #moon-rewards-panel *{box-sizing:border-box}
     #moon-rewards-panel h3{font:700 18px/1.2 system-ui,sans-serif;margin:0;color:#f6f2ff}
+    #moon-rewards-drag{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:grab;touch-action:none;user-select:none;padding:2px 0 4px}
+    #moon-rewards-drag::after{content:"⠿";color:#a99ac9;font-size:19px;line-height:1}
+    #moon-rewards-drag:active{cursor:grabbing}
+    #moon-rewards-drag:focus-visible{outline:2px solid #e8bb65;outline-offset:3px}
     #moon-rewards-panel p{margin:6px 0}
     #moon-rewards-panel .mr-muted{color:#c5b9d4;font-size:11px}
     #moon-rewards-panel button{appearance:none;width:100%;margin:12px 0;padding:11px 8px;border:1px solid #9674ed;border-radius:8px;background:#7046cc;color:#fff;font:650 13px system-ui,sans-serif;cursor:pointer}
@@ -141,6 +149,65 @@
   // O dock gerencia a visibilidade, mas não monta o painel na página.
   panel.classList.add('mr-floating');
   document.body.append(panel);
+
+  // Independente do dock: move somente pelo cabeçalho e mantém a posição local.
+  let drag = null;
+  let position = null;
+  function placePanel(x, y) {
+    const rect = panel.getBoundingClientRect();
+    const margin = 8;
+    const maxX = Math.max(margin, window.innerWidth - rect.width - margin);
+    const maxY = Math.max(margin, window.innerHeight - rect.height - margin);
+    position = {
+      x: Math.round(Math.max(margin, Math.min(x, maxX))),
+      y: Math.round(Math.max(margin, Math.min(y, maxY)))
+    };
+    panel.style.left = position.x + 'px';
+    panel.style.top = position.y + 'px';
+    panel.style.right = 'auto';
+  }
+  function savePosition() {
+    if (position) try { localStorage.setItem(POSITION_KEY, JSON.stringify(position)); } catch {}
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(POSITION_KEY) || 'null');
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) placePanel(saved.x, saved.y);
+  } catch {}
+
+  title.addEventListener('pointerdown', event => {
+    if (drag || event.button !== 0 || event.isPrimary === false) return;
+    const rect = panel.getBoundingClientRect();
+    drag = { id: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top };
+    title.setPointerCapture?.(event.pointerId);
+    event.preventDefault();
+  });
+  title.addEventListener('pointermove', event => {
+    if (!drag || drag.id !== event.pointerId) return;
+    placePanel(event.clientX - drag.dx, event.clientY - drag.dy);
+    event.preventDefault();
+  });
+  function endDrag(event) {
+    if (!drag || drag.id !== event.pointerId) return;
+    drag = null;
+    savePosition();
+  }
+  title.addEventListener('pointerup', endDrag);
+  title.addEventListener('pointercancel', endDrag);
+  title.addEventListener('lostpointercapture', endDrag);
+  title.addEventListener('keydown', event => {
+    const delta = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    const rect = panel.getBoundingClientRect();
+    placePanel(rect.left + delta[0], rect.top + delta[1]);
+    savePosition();
+  });
+  window.addEventListener('resize', () => {
+    if (panel.hidden || !position) return;
+    const rect = panel.getBoundingClientRect();
+    placePanel(rect.left, rect.top);
+  });
+
   let docked = false;
   try {
     const dock = window.__kjdMoonDockV2;

@@ -1,0 +1,67 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../scripts/idle-poke-moon/moon-rewards.user.js'),'utf8');
+
+function boot(mode='dock') {
+  const elements=[], calls=[], buttons=[], appended=[], storage=new Map([['pmi_token','mock-only']]);
+  class Element {
+    constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.listeners={};this.style={};this.dataset={};this.hidden=false;const classes=new Set();this.classList={add:x=>classes.add(x),contains:x=>classes.has(x)};elements.push(this)}
+    append(...els){for(const e of els){this.children.push(e);e.parentNode=this;appended.push(e)}}
+    setAttribute(k,v){this[k]=v}
+    addEventListener(k,v){this.listeners[k]=v}
+    getContext(){return new Proxy({},{get:()=>()=>{},set:()=>true})}
+  }
+  const body=new Element('body'),head=new Element('head');
+  const document={body,head,createElement:t=>new Element(t),getElementById:id=>elements.find(e=>e.id===id)};
+  const ctx={document,location:new URL('https://idlepokemoon.com.br/play'),URL,AbortController,Date,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},setTimeout:()=>1,clearTimeout(){},addEventListener(){},fetch:async(url,opts)=>{
+    const p=new URL(url),data=opts.body?JSON.parse(opts.body):null;
+    assert.equal(p.origin,'https://idlepokemoon.com.br');
+    calls.push(data?.action||p.pathname);
+    const body=data?.action==='moonClaimMissions'?{missoes:{mp:40}}:data?.action==='moonClaimAll'?{resgatados:[['free',1]]}:p.pathname==='/api/quests'?{lista:[{id:1,pronta:true,resgatada:false,travada:false},{id:2,pronta:true,resgatada:true,travada:false},{id:3,pronta:true,resgatada:false,travada:true}]}:{ok:true};
+    if(data?.action==='questclaim')assert.equal(data.id,1);
+    return {ok:true,status:200,json:async()=>body};
+  }};
+  ctx.window=ctx;
+  // Contract observed in shared dock: register sets hidden and creates the button.
+  // It does not attach the panel to the document.
+  if(mode!=='absent')ctx.__kjdMoonDockV2={register(id,label,canvas,panel){
+    assert.equal(canvas.width,32); assert.equal(canvas.height,32);
+    panel.hidden=true;
+    if(mode==='throws')throw Error('unavailable');
+    buttons.push(()=>{panel.hidden=!panel.hidden});
+    return {};
+  }};
+  vm.createContext(ctx);
+  vm.runInContext(source,ctx);
+  return {document,ctx,calls,buttons,panel:document.getElementById('moon-rewards-panel'),elements,rerun:()=>vm.runInContext(source,ctx)};
+}
+
+test('dock controls a mounted, positioned panel on every click',()=>{
+  const r=boot();
+  assert.equal(r.buttons.length,1);
+  assert.equal(r.panel.parentNode,r.document.body);
+  assert.equal(r.panel.classList.contains('mr-floating'),true);
+  assert.equal(r.panel.hidden,true);
+  r.buttons[0]();assert.equal(r.panel.hidden,false);
+  r.buttons[0]();assert.equal(r.panel.hidden,true);
+  r.rerun();assert.equal(r.elements.filter(e=>e.id==='moon-rewards-panel').length,1);
+  assert.equal(r.calls.length,0);
+});
+test('standalone panel is visible without dock',()=>{
+  const r=boot('absent');
+  assert.equal(r.panel.parentNode,r.document.body);
+  assert.equal(r.panel.classList.contains('mr-floating'),true);
+  assert.equal(r.panel.hidden,false);
+});
+test('fallback is visible if dock registration throws after hiding panel',()=>{
+  const r=boot('throws');assert.equal(r.panel.parentNode,r.document.body);assert.equal(r.panel.hidden,false);
+});
+test('manual claim retains the same order and quest filters',async()=>{
+  const r=boot();
+  await r.document.getElementById('moon-rewards-now').listeners.click();
+  assert.deepEqual(r.calls,['moonClaimMissions','moonClaimAll','/api/quests','questclaim']);
+  assert.match(r.document.getElementById('moon-rewards-status').textContent,/40 MP/);
+});

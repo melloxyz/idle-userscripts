@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Idle Poke Moon | Resgate de Recompensas
-// @version      1.0.0
+// @version      1.0.1
 // @description  Resgate de missões, trilhas do Moon Pass e diárias/semanais, sem compras.
 // @author       João Mello (@mxrvit)
 // @match        https://idlepokemoon.com.br/play*
@@ -91,6 +91,7 @@
   css.textContent = `
     #moon-rewards-panel{box-sizing:border-box;width:min(318px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:16px;border:1px solid #413355;border-radius:12px;background:#181322;color:#f6f2ff;font:13px/1.45 system-ui,sans-serif;text-align:left;box-shadow:0 12px 40px #0007}
     #moon-rewards-panel.mr-floating{position:fixed;top:12px;right:12px;z-index:2147483000}
+    #moon-rewards-panel[hidden]{display:none!important}
     #moon-rewards-panel *{box-sizing:border-box}
     #moon-rewards-panel h3{font:700 18px/1.2 system-ui,sans-serif;margin:0;color:#f6f2ff}
     #moon-rewards-panel p{margin:6px 0}
@@ -137,6 +138,9 @@
     c.stroke();
     return canvas;
   }
+  // O dock gerencia a visibilidade, mas não monta o painel na página.
+  panel.classList.add('mr-floating');
+  document.body.append(panel);
   let docked = false;
   try {
     const dock = window.__kjdMoonDockV2;
@@ -144,10 +148,7 @@
       docked = dock.register(ID, 'Moon Rewards', giftIcon(), panel) !== false;
     }
   } catch { /* Sem dock, mantém o painel independente. */ }
-  if (!docked) {
-    panel.classList.add('mr-floating');
-    document.body.append(panel);
-  }
+  if (!docked) panel.hidden = false;
 
   function persist() {
     try {

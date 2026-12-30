@@ -6,7 +6,7 @@ Coleção de userscripts de João Mello (@mxrvit) para jogos idle de navegador.
 
 | Jogo | Script | Versão | Instalação |
 | --- | --- | --- | --- |
-| Idle Poke Moon | Moon Rewards | 1.0.0 | [Raw .user.js](https://raw.githubusercontent.com/melloxyz/idle-userscripts/main/scripts/idle-poke-moon/moon-rewards.user.js) |
+| Idle Poke Moon | Moon Rewards | 1.0.1 | [Raw .user.js](https://raw.githubusercontent.com/melloxyz/idle-userscripts/main/scripts/idle-poke-moon/moon-rewards.user.js) |
 
 ### Moon Rewards
 
@@ -15,7 +15,7 @@ Resgata missões e trilhas do Moon Pass e, opcionalmente, diárias e semanais pr
 - **Tampermonkey:** abra o link Raw e confirme a instalação na extensão.
 - **MoonTools:** copie o link Raw para Ajustes → Automações.
 - **Privacidade:** o script usa a sessão do próprio jogo e envia requisições somente para o domínio oficial. Não registra nem transmite credenciais a terceiros.
-- **Validação:** 13 cenários simulados aprovados; integração real ainda não validada.
+- **Validação:** 13 cenários simulados na v1.0.0 e 4 testes de regressão na v1.0.1; integração real ainda não validada.
 
 O uso depende da autorização do jogo. Consulte os [termos do Idle Poke Moon](https://idlepokemoon.com.br/termos). Projeto independente, sem afiliação oficial.
 
@@ -24,4 +24,4 @@ O uso depende da autorização do jogo. Consulte os [termos do Idle Poke Moon](h
 - `scripts/<jogo>/<script>.user.js` — arquivos instaláveis, sem dependências externas.
 - `CHANGELOG.md` — histórico por script.
 
-Antes de publicar alterações, revise permissões, ações da API, segurança, versão no cabeçalho e execute `node --check caminho/do/script.user.js`. Nunca versionar tokens, cookies, senhas ou dados de contas reais.
+Antes de publicar alterações, revise permissões, ações da API, segurança, versão no cabeçalho e execute `node --check caminho/do/script.user.js`. Execute também `node --test tests/moon-rewards.test.cjs`. Nunca versionar tokens, cookies, senhas ou dados de contas reais.

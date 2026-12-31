@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Idle Poke Moon | Resgate de Recompensas
-// @version      1.0.4
+// @version      1.0.5
 // @description  Resgate de missões, trilhas do Moon Pass e diárias/semanais, sem compras.
 // @author       João Mello (@mxrvit)
 // @match        https://idlepokemoon.com.br/play*
@@ -99,6 +99,15 @@
   const status = make('p', 'moon-rewards-status', 'Aguardando resgate.');
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
+  const copyError = make('button', 'moon-rewards-copy-error', 'Copiar diagn\u00f3stico');
+  copyError.type = 'button';
+  copyError.hidden = true;
+  const diagnostic = make('textarea', 'moon-rewards-diagnostic');
+  diagnostic.readOnly = true;
+  diagnostic.rows = 4;
+  diagnostic.hidden = true;
+  diagnostic.setAttribute('aria-label', 'Diagn\u00f3stico para copiar manualmente');
+  let lastDiagnostic = '';
   const next = make('p', 'moon-rewards-next');
   next.className = 'mr-muted';
   const savedNotice = make('p', 'moon-rewards-saved');
@@ -109,7 +118,7 @@
   const note = make('p', null, 'Prêmios das trilhas vão para o Correio. Outfit com escolha de versão: resgate manual.');
   note.className = 'mr-muted mr-note';
   const footer = make('footer', null, 'Criado por João Mello (@mxrvit)');
-  panel.append(header, subtitle, next, button, settingsGroup, savedNotice, status, note, footer);
+  panel.append(header, subtitle, next, button, settingsGroup, savedNotice, status, copyError, diagnostic, note, footer);
 
   const css = make('style', 'moon-rewards-style');
   css.textContent = `
@@ -162,7 +171,9 @@
     #moon-rewards-panel .mr-note{border-color:#33343e;color:#b6b5c3}
     #moon-rewards-panel footer{color:#9393a2}
     #moon-rewards-reopen{position:fixed;right:12px;top:12px;z-index:2147483000;padding:8px 12px;border:1px solid #8b73df;border-radius:8px;background:#252230;color:#fff;font:600 12px system-ui,sans-serif;cursor:pointer}
-    #moon-rewards-reopen[hidden]{display:none!important}
+    #moon-rewards-reopen[hidden],#moon-rewards-copy-error[hidden],#moon-rewards-diagnostic[hidden]{display:none!important}
+    #moon-rewards-panel #moon-rewards-copy-error{margin:3px 0 8px;padding:7px 8px;background:#272833;border-color:#484958;color:#dbd9ea;font-size:11px}
+    #moon-rewards-panel #moon-rewards-diagnostic{width:100%;resize:vertical;background:#171820;color:#e6e5ee;border:1px solid #454550;border-radius:6px;padding:8px;font:11px/1.4 monospace}
   `;
   (document.head || document.body).append(css);
 
@@ -293,9 +304,37 @@
     }
   }
   function show(text, kind = 'info') {
+    if (kind !== 'error') {
+      lastDiagnostic = '';
+      diagnostic.value = '';
+      diagnostic.hidden = true;
+      copyError.hidden = true;
+    }
     status.dataset.kind = kind;
     status.textContent = `${text} · ${new Date().toLocaleTimeString('pt-BR')}`;
   }
+  copyError.addEventListener('click', async () => {
+    const report = lastDiagnostic;
+    if (!report) return;
+    try {
+      await navigator.clipboard.writeText(report);
+      if (report === lastDiagnostic) copyError.textContent = 'Diagn\u00f3stico copiado!';
+    } catch {
+      if (report !== lastDiagnostic) return;
+      diagnostic.value = report;
+      diagnostic.hidden = false;
+      diagnostic.focus();
+      diagnostic.select();
+      let copied = false;
+      try { copied = document.execCommand?.('copy') === true; } catch {}
+      if (copied) {
+        diagnostic.hidden = true;
+        copyError.textContent = 'Diagn\u00f3stico copiado!';
+      } else {
+        copyError.textContent = 'Selecione e copie (Ctrl+C)';
+      }
+    }
+  });
   function cancelTimer() {
     if (timer !== null) clearTimeout(timer);
     timer = null;
@@ -324,7 +363,31 @@
     }, ms);
   }
 
-  function makeError(message) { return new Error(message); }
+  function makeError(message, detail = '') {
+    const error = new Error(message);
+    if (detail) error.diagnostic = detail;
+    return error;
+  }
+  function safeServerError(value, token) {
+    const field = typeof value === 'string' ? value
+      : value && typeof value.message === 'string' ? value.message : null;
+    if (field === null) return 'campo err: ' + (value == null ? 'ausente' : typeof value);
+    // Never copy request/response bodies, session secrets or URLs.
+    let safe = field;
+    if (token) safe = safe.split(token).join('[oculto]');
+    safe = safe.slice(0,4096).replace(/https?:\/\/[^\s]+/gi, '[URL oculta]')
+      .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, '[e-mail oculto]')
+      .replace(/\b(?:Bearer|Basic)\s+[^\s]+/gi, '[credencial oculta]')
+      .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[ID oculto]')
+      .replace(/[A-Za-z0-9_+/=-]{24,}/g, '[valor oculto]')
+      .replace(/[\u0000-\u001f\u007f]/g, ' ');
+    if (/\b(?:token|authorization|cookie|senha|password|session|api[_ -]?key|cpf|email)\s*[:=]/i.test(safe))
+      return 'mensagem suprimida por conter dados potencialmente sens\u00edveis';
+    return 'err: ' + safe.slice(0, 300).trim();
+  }
+  function httpFailure(message, action, response, token, detail) {
+    return makeError(message, `A\u00e7\u00e3o: ${action} | HTTP ${response.status}${detail === undefined ? '' : '\nRetorno: ' + safeServerError(detail, token)}`);
+  }
   function readToken() {
     try { return localStorage.getItem('pmi_token'); }
     catch { return null; }
@@ -369,20 +432,20 @@
       let response;
       try { response = await fetch(url.href, options); }
       catch { throw makeError('Falha de conexão ou tempo limite. Confira antes de tentar novamente.'); }
-      if (response.status === 401 || response.status === 403) throw makeError('Sessão não autorizada.');
-      if (response.status === 429) throw makeError('O servidor limitou as requisições. Aguarde.');
+      if (response.status === 401 || response.status === 403) throw httpFailure('Sessão não autorizada.', action, response, token);
+      if (response.status === 429) throw httpFailure('O servidor limitou as requisições. Aguarde.', action, response, token);
       // The API may report "nothing to claim" with HTTP 400 and a JSON err.
       // Only an explicit empty-reward message can make that status nonfatal.
-      if (!response.ok && response.status !== 400) throw makeError(`Resposta HTTP ${response.status}.`);
+      if (!response.ok && response.status !== 400) throw httpFailure(`Resposta HTTP ${response.status}.`, action, response, token);
       let data;
       try { data = await response.json(); }
-      catch { throw makeError('O servidor não retornou JSON válido.'); }
-      if (!data || typeof data !== 'object' || Array.isArray(data)) throw makeError('Resposta inesperada.');
+      catch { throw httpFailure('O servidor não retornou JSON válido.', action, response, token); }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw httpFailure('Resposta inesperada.', action, response, token);
       if (isEmptyError(data.err, action)) return { empty: true };
-      if (!response.ok) throw makeError(`Resposta HTTP ${response.status} (retorno não reconhecido).`);
+      if (!response.ok) throw httpFailure(`Resposta HTTP ${response.status} (retorno não reconhecido).`, action, response, token, data.err ?? null);
       if (data.err) {
         // Não mostra o conteúdo bruto da resposta: pode conter dados de sessão.
-        throw makeError(`O jogo recusou a operação (${action}).`);
+        throw httpFailure(`O jogo recusou a operação (${action}).`, action, response, token, data.err ?? null);
       }
       return data;
     } finally {
@@ -444,6 +507,17 @@
       show(summary() || 'Nada pronto para resgatar agora', 'ok');
     } catch (err) {
       const partial = summary();
+      const message = err instanceof Error ? err.message : 'Falha inesperada.';
+      lastDiagnostic = [
+        'Moon Rewards v1.0.5',
+        'Hora: ' + new Date().toLocaleString('pt-BR'),
+        'Etapa: ' + stage,
+        'Erro: ' + message,
+        err?.diagnostic || '',
+        partial ? 'Confirmado: ' + partial : ''
+      ].filter(Boolean).join('\n');
+      copyError.textContent = 'Copiar diagn\u00f3stico';
+      copyError.hidden = false;
       // Sem tentativas automáticas após uma falha, evitando chamadas repetidas.
       settings.paused = true;
       persist();

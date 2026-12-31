@@ -9,19 +9,21 @@ function boot(mode='dock', savedPosition, options={}) {
   const elements=[], calls=[], buttons=[], appended=[], storage=new Map([['pmi_token','mock-only']]);
   for(const [k,v] of Object.entries(options.saved||{}))storage.set(k,JSON.stringify(v));
   if(savedPosition)storage.set('mxrvit.moonRewards.position.v1',JSON.stringify(savedPosition));
-  const windowEvents={},timers=new Map();let seq=0;
+  const windowEvents={},timers=new Map(),clipboard=[];let seq=0;
   class Element {
     constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.listeners={};this.style={};this.dataset={};this.hidden=false;const classes=new Set();this.classList={add:x=>classes.add(x),contains:x=>classes.has(x)};elements.push(this)}
     append(...els){for(const e of els){this.children.push(e);e.parentNode=this;appended.push(e)}}
     setAttribute(k,v){this[k]=v}
     addEventListener(k,v){this.listeners[k]=v}
     getBoundingClientRect(){return {left:parseFloat(this.style.left)||12,top:parseFloat(this.style.top)||12,width:300,height:340}}
+    focus(){}
+    select(){this.selected=true}
     setPointerCapture(){}
     getContext(){return new Proxy({},{get:()=>()=>{},set:()=>true})}
   }
   const body=new Element('body'),head=new Element('head');
   const document={body,head,createElement:t=>new Element(t),getElementById:id=>elements.find(e=>e.id===id)};
-  const ctx={document,location:new URL('https://idlepokemoon.com.br/play'),URL,AbortController,Date,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>{if(options.storageError)throw Error('quota');storage.set(k,v)}},innerWidth:900,innerHeight:700,setTimeout:(fn,ms)=>{timers.set(++seq,{fn,ms});return seq},clearTimeout(id){timers.delete(id)},addEventListener(k,v){windowEvents[k]=v},fetch:async(url,opts)=>{
+  const ctx={document,navigator:{clipboard:{writeText:async text=>{if(options.clipboardError)throw Error("denied");clipboard.push(text)}}},location:new URL('https://idlepokemoon.com.br/play'),URL,AbortController,Date,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>{if(options.storageError)throw Error('quota');storage.set(k,v)}},innerWidth:900,innerHeight:700,setTimeout:(fn,ms)=>{timers.set(++seq,{fn,ms});return seq},clearTimeout(id){timers.delete(id)},addEventListener(k,v){windowEvents[k]=v},fetch:async(url,opts)=>{
     const p=new URL(url),data=opts.body?JSON.parse(opts.body):null;
     assert.equal(p.origin,'https://idlepokemoon.com.br');
     calls.push(data?.action||p.pathname);
@@ -44,7 +46,7 @@ function boot(mode='dock', savedPosition, options={}) {
   }};
   vm.createContext(ctx);
   vm.runInContext(source,ctx);
-  return {document,ctx,calls,buttons,storage,windowEvents,timers,panel:document.getElementById('moon-rewards-panel'),elements,rerun:()=>vm.runInContext(source,ctx)};
+  return {document,ctx,calls,buttons,storage,clipboard,windowEvents,timers,panel:document.getElementById('moon-rewards-panel'),elements,rerun:()=>vm.runInContext(source,ctx)};
 }
 
 test('dock controls a mounted, positioned panel on every click',()=>{
@@ -183,4 +185,46 @@ test('unknown HTTP 400, invalid JSON, auth/rate limit and server errors remain f
     assert.equal(JSON.parse(r.storage.get(PREF)).paused,true);
     assert.equal(r.timers.size,0);
   }
+});
+test('unknown HTTP 400 exposes a user-copyable sanitized diagnosis',async()=>{
+  const r=boot('dock',undefined,{responses:{moonClaimMissions:{status:400,body:{err:'Sem missões elegíveis nesta etapa.'}}}});
+  await byId(r,'now').listeners.click();
+  assert.equal(byId(r,'copy-error').hidden,false);
+  await byId(r,'copy-error').listeners.click();
+  assert.equal(r.clipboard.length,1);
+  assert.match(r.clipboard[0],/1\.0\.5/);
+  assert.match(r.clipboard[0],/moonClaimMissions/);
+  assert.match(r.clipboard[0],/HTTP 400/);
+  assert.match(r.clipboard[0],/Sem missões elegíveis nesta etapa/);
+  assert.equal(r.timers.size,0);
+});
+test('copy diagnosis never includes the session token, URL or response payload',async()=>{
+  const r=boot('dock',undefined,{responses:{moonClaimMissions:{status:400,body:{
+    err:'Falha na requisição mock-only https://idlepokemoon.com.br/?token=private&email=user@example.com',
+    unrelated:'DO NOT COPY PAYLOAD'
+  }}}});
+  await byId(r,'now').listeners.click();
+  await byId(r,'copy-error').listeners.click();
+  const text=r.clipboard[0];
+  assert.doesNotMatch(text,/mock-only|https:\/\/|private|user@example\.com|DO NOT COPY PAYLOAD/);
+  assert.match(text,/HTTP 400/);
+  assert.equal([...r.storage.values()].some(v=>v.includes('DO NOT COPY PAYLOAD')),false);
+});
+test('clipboard permission failure exposes selectable local diagnostic instead',async()=>{
+  const r=boot('dock',undefined,{clipboardError:true,fail:true});
+  await byId(r,'now').listeners.click();
+  await byId(r,'copy-error').listeners.click();
+  const fallback=byId(r,'diagnostic');
+  assert.equal(fallback.hidden,false);
+  assert.equal(fallback.selected,true);
+  assert.match(fallback.value,/HTTP 503/);
+});
+test('copy button is hidden after successful cycle',async()=>{
+  const responses={moonClaimMissions:{status:400,body:{err:'Falha temporária'}}};
+  const r=boot('dock',undefined,{responses});
+  await byId(r,'now').listeners.click();
+  assert.equal(byId(r,'copy-error').hidden,false);
+  delete responses.moonClaimMissions;
+  await byId(r,'now').listeners.click();
+  assert.equal(byId(r,'copy-error').hidden,true);
 });

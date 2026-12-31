@@ -1,5 +1,12 @@
 # Changelog
 
+## Moon Rewards 1.0.5
+
+- Botão Copiar diagnóstico quando ocorre uma falha; seleção manual se a área de transferência não estiver disponível.
+- Diagnóstico limitado à versão, horário, etapa, status HTTP e mensagem de erro sanitizada, sem payload completo ou credenciais.
+- Mantém a pausa para respostas desconhecidas até confirmar o retorno real do jogo.
+- 19 testes simulados aprovados, incluindo redação de dados sensíveis.
+
 ## Moon Rewards 1.0.4
 
 - Interpretar o JSON de HTTP 400 antes de classificar o resgate como erro; mensagens explícitas de ausência de recompensas seguem para as próximas etapas.

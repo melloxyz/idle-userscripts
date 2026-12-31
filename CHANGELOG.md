@@ -1,5 +1,11 @@
 # Changelog
 
+## Moon Rewards 1.0.4
+
+- Interpretar o JSON de HTTP 400 antes de classificar o resgate como erro; mensagens explícitas de ausência de recompensas seguem para as próximas etapas.
+- Requisições recusadas, JSON inválido e falhas de autenticação, limite ou servidor continuam pausando o automático.
+- 15 testes simulados aprovados; o corpo da resposta real do jogo ainda não foi confirmado.
+
 ## Moon Rewards 1.0.3
 
 - Preferências persistentes por perfil, com confirmação de gravação e aviso de falha.

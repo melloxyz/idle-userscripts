@@ -25,6 +25,8 @@ function boot(mode='dock', savedPosition, options={}) {
     const p=new URL(url),data=opts.body?JSON.parse(opts.body):null;
     assert.equal(p.origin,'https://idlepokemoon.com.br');
     calls.push(data?.action||p.pathname);
+    const override=options.responses?.[data?.action||p.pathname];
+    if(override)return {ok:override.status>=200&&override.status<300,status:override.status,json:async()=>{if(override.invalidJson)throw Error('invalid JSON');return override.body}};
     if(options.fail && data?.action==='moonClaimMissions')return {ok:false,status:503};
     const body=data?.action==='moonClaimMissions'?{missoes:{mp:40}}:data?.action==='moonClaimAll'?{resgatados:[['free',1]]}:p.pathname==='/api/quests'?{lista:[{id:1,pronta:true,resgatada:false,travada:false},{id:2,pronta:true,resgatada:true,travada:false},{id:3,pronta:true,resgatada:false,travada:true}]}:{ok:true};
     if(data?.action==='questclaim')assert.equal(data.id,1);
@@ -143,4 +145,42 @@ test('standalone close provides a way to reopen the panel',()=>{
 test('storage write failure remains visible after scheduling',()=>{
   const r=boot('dock',undefined,{storageError:true});
   assert.match(byId(r,'saved').textContent,/n[aã]o (foi|salv)|sess[aã]o/i);
+});
+test('HTTP 400 with explicit nothing-to-claim message is a normal empty stage',async()=>{
+  const r=boot('dock',undefined,{saved:{[PREF]:{auto:true,minutes:5,quests:true,paused:true}},responses:{
+    moonClaimMissions:{status:400,body:{err:'Nenhuma missão concluída para resgatar.'}},
+    moonClaimAll:{status:400,body:{err:'Nada pronto para resgatar agora.'}},
+    '/api/quests':{status:200,body:{lista:[]}}
+  }});
+  await byId(r,'now').listeners.click();
+  assert.deepEqual(r.calls,['moonClaimMissions','moonClaimAll','/api/quests']);
+  assert.match(byId(r,'status').textContent,/Nada pronto para resgatar agora/);
+  assert.equal(JSON.parse(r.storage.get(PREF)).paused,false);
+  assert.equal([...r.timers.values()][0].ms,300000);
+});
+test('empty missions do not prevent collecting ready track rewards',async()=>{
+  const r=boot('dock',undefined,{responses:{
+    moonClaimMissions:{status:400,body:{err:'Nada para resgatar'}},
+    '/api/quests':{status:200,body:{lista:[]}}
+  }});
+  await byId(r,'now').listeners.click();
+  assert.deepEqual(r.calls,['moonClaimMissions','moonClaimAll','/api/quests']);
+  assert.match(byId(r,'status').textContent,/1 prêmio/);
+  assert.equal(r.timers.size,1);
+});
+test('unknown HTTP 400, invalid JSON, auth/rate limit and server errors remain failures',async()=>{
+  for(const response of [
+    {status:400,body:{err:'Operação inválida'}},
+    {status:400,body:{}},
+    {status:400,invalidJson:true},
+    ...[401,403,429,500].map(status=>({status,body:{err:'Nada para resgatar'}}))
+  ]){
+    const r=boot('dock',undefined,{responses:{moonClaimMissions:response}});
+    await byId(r,'now').listeners.click();
+    assert.deepEqual(r.calls,['moonClaimMissions']);
+    assert.equal(byId(r,'status').dataset.kind,'error');
+    assert.equal(JSON.parse(r.storage.get(PREF)).auto,true);
+    assert.equal(JSON.parse(r.storage.get(PREF)).paused,true);
+    assert.equal(r.timers.size,0);
+  }
 });

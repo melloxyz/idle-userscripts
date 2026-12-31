@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Idle Poke Moon | Resgate de Recompensas
-// @version      1.0.3
+// @version      1.0.4
 // @description  Resgate de missões, trilhas do Moon Pass e diárias/semanais, sem compras.
 // @author       João Mello (@mxrvit)
 // @match        https://idlepokemoon.com.br/play*
@@ -336,6 +336,7 @@
     if (!['moonClaimMissions', 'moonClaimAll', 'questclaim'].includes(action)) return false;
     if (typeof err !== 'string') return false;
     const s = err.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    if (/^(?:nada (?:pronto |disponivel )?(?:para|a) resgatar agora|(?:nao ha|nao existem?) (?:nada|(?:missoes|premios|recompensas) (?:prontas?|prontos?|concluidas?|concluidos?|completas?|completos?|disponiveis)) (?:para|a) resgatar|nenhum(?:a)? (?:missao|missoes|premio|premios|recompensa|recompensas) (?:concluid[oa]s?|complet[oa]s?|resgatave(?:l|is))(?: (?:para|a) resgatar)?)[.!]?$/.test(s)) return true;
     return /^(?:nada (?:pronto |disponivel )?(?:para|a) resgatar|nenhum(?:a)? (?:missao|missoes|premio|premios|recompensa|recompensas|resgate) (?:pront[oa]s?|disponive(?:l|is)|(?:para|a) resgatar)|(?:missao|recompensa|premio) ja resgatad[oa]|ja resgatad[oa]|no (?:rewards?|missions?|quests?) (?:to claim|available)|nothing to claim)\s*(?:para resgatar)?[.!]?$/i.test(s);
   }
 
@@ -370,13 +371,16 @@
       catch { throw makeError('Falha de conexão ou tempo limite. Confira antes de tentar novamente.'); }
       if (response.status === 401 || response.status === 403) throw makeError('Sessão não autorizada.');
       if (response.status === 429) throw makeError('O servidor limitou as requisições. Aguarde.');
-      if (!response.ok) throw makeError(`Resposta HTTP ${response.status}.`);
+      // The API may report "nothing to claim" with HTTP 400 and a JSON err.
+      // Only an explicit empty-reward message can make that status nonfatal.
+      if (!response.ok && response.status !== 400) throw makeError(`Resposta HTTP ${response.status}.`);
       let data;
       try { data = await response.json(); }
       catch { throw makeError('O servidor não retornou JSON válido.'); }
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw makeError('Resposta inesperada.');
+      if (isEmptyError(data.err, action)) return { empty: true };
+      if (!response.ok) throw makeError(`Resposta HTTP ${response.status} (retorno não reconhecido).`);
       if (data.err) {
-        if (isEmptyError(data.err, action)) return { empty: true };
         // Não mostra o conteúdo bruto da resposta: pode conter dados de sessão.
         throw makeError(`O jogo recusou a operação (${action}).`);
       }

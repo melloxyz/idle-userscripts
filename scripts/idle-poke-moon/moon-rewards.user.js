@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Idle Poke Moon | Resgate de Recompensas
-// @version      1.0.5
+// @version      1.0.6
 // @description  Resgate de missões, trilhas do Moon Pass e diárias/semanais, sem compras.
 // @author       João Mello (@mxrvit)
 // @match        https://idlepokemoon.com.br/play*
@@ -21,7 +21,7 @@
   const LEGACY_KEY = 'mxrvit.moonRewards.settings.v1';
   const ID = 'mxrvit-moon-rewards';
   const POSITION_KEY = 'mxrvit.moonRewards.position.v1';
-  const DEFAULTS = { auto: true, minutes: 5, quests: true, paused: false };
+  const DEFAULTS = { auto: true, minutes: 5, quests: true, paused: false, pauseSchema: 1 };
   const ALLOWED = new Set(['moonClaimMissions', 'moonClaimAll', 'questclaim']);
   const clamp = value => {
     const n = Number(value);
@@ -36,7 +36,9 @@
         auto: typeof saved.auto === 'boolean' ? saved.auto : DEFAULTS.auto,
         minutes: clamp(saved.minutes ?? DEFAULTS.minutes),
         quests: saved.quests !== false,
-        paused: saved.paused === true
+        // Clear pre-fix pauses once; subsequent real failures stay paused.
+        paused: saved.pauseSchema === 1 && saved.paused === true,
+        pauseSchema: 1
       };
     } else {
       // One-time migration: adopt the requested new auto/5min default,
@@ -399,6 +401,8 @@
     if (!['moonClaimMissions', 'moonClaimAll', 'questclaim'].includes(action)) return false;
     if (typeof err !== 'string') return false;
     const s = err.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    // Exact real-world reply: "Nenhuma missao pronta agora."
+    if (/^nenhum(?:a)? (?:missao|missoes|premio|premios|recompensa|recompensas) (?:pront[oa]s?|disponive(?:l|is)) agora[.!]?$/.test(s)) return true;
     if (/^(?:nada (?:pronto |disponivel )?(?:para|a) resgatar agora|(?:nao ha|nao existem?) (?:nada|(?:missoes|premios|recompensas) (?:prontas?|prontos?|concluidas?|concluidos?|completas?|completos?|disponiveis)) (?:para|a) resgatar|nenhum(?:a)? (?:missao|missoes|premio|premios|recompensa|recompensas) (?:concluid[oa]s?|complet[oa]s?|resgatave(?:l|is))(?: (?:para|a) resgatar)?)[.!]?$/.test(s)) return true;
     return /^(?:nada (?:pronto |disponivel )?(?:para|a) resgatar|nenhum(?:a)? (?:missao|missoes|premio|premios|recompensa|recompensas|resgate) (?:pront[oa]s?|disponive(?:l|is)|(?:para|a) resgatar)|(?:missao|recompensa|premio) ja resgatad[oa]|ja resgatad[oa]|no (?:rewards?|missions?|quests?) (?:to claim|available)|nothing to claim)\s*(?:para resgatar)?[.!]?$/i.test(s);
   }
@@ -509,7 +513,7 @@
       const partial = summary();
       const message = err instanceof Error ? err.message : 'Falha inesperada.';
       lastDiagnostic = [
-        'Moon Rewards v1.0.5',
+        'Moon Rewards v1.0.6',
         'Hora: ' + new Date().toLocaleString('pt-BR'),
         'Etapa: ' + stage,
         'Erro: ' + message,

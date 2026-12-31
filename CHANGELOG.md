@@ -1,5 +1,11 @@
 # Changelog
 
+## Moon Rewards 1.0.6
+
+- Reconhece o retorno real HTTP 400 "Nenhuma missão pronta agora." como etapa vazia, sem interromper as demais verificações.
+- Migração única remove a pausa das versões anteriores, preservando automático, intervalo, diárias e posição; falhas reais posteriores continuam pausadas.
+- 22 testes simulados aprovados, incluindo a resposta real informada pelo usuário.
+
 ## Moon Rewards 1.0.5
 
 - Botão Copiar diagnóstico quando ocorre uma falha; seleção manual se a área de transferência não estiver disponível.

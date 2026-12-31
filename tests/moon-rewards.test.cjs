@@ -192,7 +192,7 @@ test('unknown HTTP 400 exposes a user-copyable sanitized diagnosis',async()=>{
   assert.equal(byId(r,'copy-error').hidden,false);
   await byId(r,'copy-error').listeners.click();
   assert.equal(r.clipboard.length,1);
-  assert.match(r.clipboard[0],/1\.0\.5/);
+  assert.match(r.clipboard[0],/1\.0\.6/);
   assert.match(r.clipboard[0],/moonClaimMissions/);
   assert.match(r.clipboard[0],/HTTP 400/);
   assert.match(r.clipboard[0],/Sem missões elegíveis nesta etapa/);
@@ -227,4 +227,36 @@ test('copy button is hidden after successful cycle',async()=>{
   delete responses.moonClaimMissions;
   await byId(r,'now').listeners.click();
   assert.equal(byId(r,'copy-error').hidden,true);
+});
+test('exact observed game error "Nenhuma missão pronta agora." is empty even with HTTP 400',async()=>{
+  const r=boot('dock',undefined,{responses:{
+    moonClaimMissions:{status:400,body:{err:'Nenhuma missão pronta agora.'}},
+    moonClaimAll:{status:200,body:{resgatados:[]}},
+    '/api/quests':{status:200,body:{lista:[]}}
+  }});
+  await byId(r,'now').listeners.click();
+  assert.deepEqual(r.calls,['moonClaimMissions','moonClaimAll','/api/quests']);
+  assert.equal(byId(r,'status').dataset.kind,'ok');
+  assert.match(byId(r,'status').textContent,/Nada pronto para resgatar agora/);
+  assert.equal([...r.timers.values()][0].ms,300000);
+  assert.equal(byId(r,'copy-error').hidden,true);
+});
+test('upgrade clears the stale pre-fix pause once without resetting user preferences',()=>{
+  const r=boot('dock',undefined,{saved:{[PREF]:{auto:true,minutes:7,quests:false,paused:true}}});
+  assert.equal(byId(r,'auto').checked,true);
+  assert.equal(byId(r,'interval').value,'7');
+  assert.equal(byId(r,'quests').checked,false);
+  assert.doesNotMatch(byId(r,'next').textContent,/pausad/i);
+  assert.equal([...r.timers.values()][0].ms,420000);
+  const settings=JSON.parse(r.storage.get(PREF));
+  assert.equal(settings.paused,false);
+  assert.equal(settings.pauseSchema,1);
+  const reloaded=boot('dock',undefined,{saved:{[PREF]:{...settings,paused:true}}});
+  assert.match(byId(reloaded,'next').textContent,/pausad/i);
+  assert.equal(reloaded.timers.size,0);
+});
+test('upgrade preserves explicitly disabled automatic mode',()=>{
+  const r=boot('dock',undefined,{saved:{[PREF]:{auto:false,minutes:5,quests:true,paused:true}}});
+  assert.equal(byId(r,'auto').checked,false);
+  assert.equal(r.timers.size,0);
 });

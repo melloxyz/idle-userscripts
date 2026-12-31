@@ -1,5 +1,13 @@
 # Changelog
 
+## Moon Rewards 1.0.3
+
+- Preferências persistentes por perfil, com confirmação de gravação e aviso de falha.
+- Novo padrão automático a cada 5 minutos, aplicado uma vez ao migrar de versões anteriores.
+- Falhas pausam o ciclo sem apagar a preferência automática. Pausa persistente até retomada explícita.
+- Painel mais compacto, indicador de estado e botão de fechar sem interromper o ciclo.
+- 12 testes simulados de regressão; integração real ainda não validada.
+
 ## Moon Rewards 1.0.2
 
 - Painel arrastável pelo cabeçalho, com suporte às setas do teclado.

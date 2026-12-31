@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Idle Poke Moon | Resgate de Recompensas
-// @version      1.0.2
+// @version      1.0.3
 // @description  Resgate de missões, trilhas do Moon Pass e diárias/semanais, sem compras.
 // @author       João Mello (@mxrvit)
 // @match        https://idlepokemoon.com.br/play*
@@ -17,10 +17,11 @@
       window.__mxrvitMoonRewardsV1) return;
   window.__mxrvitMoonRewardsV1 = true;
 
-  const KEY = 'mxrvit.moonRewards.settings.v1';
+  const KEY = 'mxrvit.moonRewards.settings.v2';
+  const LEGACY_KEY = 'mxrvit.moonRewards.settings.v1';
   const ID = 'mxrvit-moon-rewards';
   const POSITION_KEY = 'mxrvit.moonRewards.position.v1';
-  const DEFAULTS = { auto: false, minutes: 15, quests: true };
+  const DEFAULTS = { auto: true, minutes: 5, quests: true, paused: false };
   const ALLOWED = new Set(['moonClaimMissions', 'moonClaimAll', 'questclaim']);
   const clamp = value => {
     const n = Number(value);
@@ -29,12 +30,20 @@
   };
   let settings = { ...DEFAULTS };
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) || '{}') || {};
-    settings = {
-      auto: saved.auto === true,
-      minutes: clamp(saved.minutes ?? DEFAULTS.minutes),
-      quests: saved.quests !== false
-    };
+    const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      settings = {
+        auto: typeof saved.auto === 'boolean' ? saved.auto : DEFAULTS.auto,
+        minutes: clamp(saved.minutes ?? DEFAULTS.minutes),
+        quests: saved.quests !== false,
+        paused: saved.paused === true
+      };
+    } else {
+      // One-time migration: adopt the requested new auto/5min default,
+      // while preserving the user's daily/weekly preference and panel position.
+      const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || '{}') || {};
+      settings.quests = legacy.quests !== false;
+    }
   } catch { /* Armazenamento indisponível ou configuração antiga. */ }
 
   let running = false;
@@ -53,6 +62,12 @@
   title.tabIndex = 0;
   title.title = 'Arraste para mover ou use as setas do teclado';
   title.setAttribute('aria-label', 'Moon Rewards. Arraste ou use as setas para mover o painel.');
+  const header = make('header', 'moon-rewards-header');
+  const close = make('button', 'moon-rewards-close', '\u00d7');
+  close.type = 'button';
+  close.title = 'Fechar painel (mant\u00e9m o autom\u00e1tico)';
+  close.setAttribute('aria-label', close.title);
+  header.append(title, close);
   const subtitle = make('p', null, 'Moon Pass • Diárias e semanais');
   subtitle.className = 'mr-muted';
   const button = make('button', 'moon-rewards-now', 'Resgatar tudo agora');
@@ -86,10 +101,15 @@
   status.setAttribute('aria-live', 'polite');
   const next = make('p', 'moon-rewards-next');
   next.className = 'mr-muted';
+  const savedNotice = make('p', 'moon-rewards-saved');
+  savedNotice.className = 'mr-muted';
+  savedNotice.setAttribute('role', 'status');
+  const settingsGroup = make('div', 'moon-rewards-options');
+  settingsGroup.append(autoLabel, intervalLabel, questsLabel);
   const note = make('p', null, 'Prêmios das trilhas vão para o Correio. Outfit com escolha de versão: resgate manual.');
   note.className = 'mr-muted mr-note';
   const footer = make('footer', null, 'Criado por João Mello (@mxrvit)');
-  panel.append(title, subtitle, button, autoLabel, intervalLabel, questsLabel, status, next, note, footer);
+  panel.append(header, subtitle, next, button, settingsGroup, savedNotice, status, note, footer);
 
   const css = make('style', 'moon-rewards-style');
   css.textContent = `
@@ -118,6 +138,31 @@
     #moon-rewards-status[data-kind=ok]{color:#b8eed0}
     #moon-rewards-panel .mr-note{border-top:1px solid #342a44;padding-top:10px}
     #moon-rewards-panel footer{font-size:10px;color:#aa9cbf;text-align:center;padding-top:7px}
+  `;
+  css.textContent += `
+    #moon-rewards-panel{width:min(310px,calc(100vw - 16px));padding:14px;background:#171820;border-color:#393842;border-radius:12px;color:#f4f3f8;box-shadow:0 14px 44px #0009;scrollbar-width:thin}
+    #moon-rewards-header{display:flex;align-items:center;gap:8px}
+    #moon-rewards-drag{flex:1;min-width:0;font-size:16px!important;justify-content:flex-start;gap:10px}
+    #moon-rewards-panel #moon-rewards-close{width:28px;height:28px;padding:0;margin:0;border:1px solid #3e3e48;background:#252630;color:#bdbbc9;border-radius:6px;font:20px/1 system-ui,sans-serif;flex-shrink:0}
+    #moon-rewards-panel #moon-rewards-close:hover{color:#fff;background:#353541}
+    #moon-rewards-panel #moon-rewards-next{margin:12px 0 0;padding:9px 10px;border:1px solid #354e46;background:#1d302a;color:#a4e6c2;border-radius:7px;font-size:11px;font-weight:600}
+    #moon-rewards-panel #moon-rewards-next[data-state=paused]{background:#392d1e;color:#ffd49b;border-color:#72532e}
+    #moon-rewards-panel #moon-rewards-next[data-state=off]{background:#23242d;color:#b8b8c7;border-color:#393a44}
+    #moon-rewards-panel #moon-rewards-now{margin:9px 0 12px;background:#7357d9;border-color:#8b73df;border-radius:7px}
+    #moon-rewards-panel #moon-rewards-now:hover:not(:disabled){background:#8469e9}
+    #moon-rewards-options{padding:1px 10px;border:1px solid #33343e;border-radius:8px;background:#20212a}
+    #moon-rewards-panel .mr-row{min-height:38px;border-color:#353640}
+    #moon-rewards-panel .mr-row:last-child{border-bottom:0}
+    #moon-rewards-panel input[type=number]{background:#171820;border-color:#42434f}
+    #moon-rewards-panel input[type=checkbox]{background:#42434e;border-color:#50515e}
+    #moon-rewards-panel input[type=checkbox]:checked{background:#7357d9;border-color:#927be5}
+    #moon-rewards-panel #moon-rewards-saved{margin:7px 0;color:#9bc9af;font-size:10px}
+    #moon-rewards-panel #moon-rewards-saved[data-kind=error]{color:#ffd49b}
+    #moon-rewards-panel #moon-rewards-status{background:#22232c;border:1px solid #363743;margin-top:10px!important}
+    #moon-rewards-panel .mr-note{border-color:#33343e;color:#b6b5c3}
+    #moon-rewards-panel footer{color:#9393a2}
+    #moon-rewards-reopen{position:fixed;right:12px;top:12px;z-index:2147483000;padding:8px 12px;border:1px solid #8b73df;border-radius:8px;background:#252230;color:#fff;font:600 12px system-ui,sans-serif;cursor:pointer}
+    #moon-rewards-reopen[hidden]{display:none!important}
   `;
   (document.head || document.body).append(css);
 
@@ -215,13 +260,36 @@
       docked = dock.register(ID, 'Moon Rewards', giftIcon(), panel) !== false;
     }
   } catch { /* Sem dock, mantém o painel independente. */ }
-  if (!docked) panel.hidden = false;
+  const reopen = make('button', 'moon-rewards-reopen', 'Moon Rewards');
+  reopen.type = 'button';
+  reopen.hidden = true;
+  if (!docked) {
+    panel.hidden = false;
+    document.body.append(reopen);
+  }
+  close.addEventListener('click', () => {
+    panel.hidden = true;
+    if (!docked) reopen.hidden = false;
+    else {
+      try { window.__kjdMoonDockV2?.sync?.(); } catch {}
+    }
+  });
+  reopen.addEventListener('click', () => {
+    panel.hidden = false;
+    reopen.hidden = true;
+    if (position) placePanel(position.x, position.y);
+  });
 
   function persist() {
     try {
-      localStorage.setItem(KEY, JSON.stringify(settings));
+      const value = JSON.stringify(settings);
+      localStorage.setItem(KEY, value);
+      if (localStorage.getItem(KEY) !== value) throw new Error('Storage write not verified');
+      savedNotice.dataset.kind = 'ok';
+      savedNotice.textContent = 'Prefer\u00eancias salvas neste perfil.';
     } catch {
-      next.textContent = 'Configurações válidas somente nesta sessão.';
+      savedNotice.dataset.kind = 'error';
+      savedNotice.textContent = 'Preferencias nao salvas. Validas somente nesta sessao.';
     }
   }
   function show(text, kind = 'info') {
@@ -234,8 +302,13 @@
   }
   function schedule() {
     cancelTimer();
+    next.dataset.state = !settings.auto || stopped ? 'off' : settings.paused ? 'paused' : 'on';
     if (!settings.auto || stopped) {
       next.textContent = 'Automático desativado.';
+      return;
+    }
+    if (settings.paused) {
+      next.textContent = 'Autom\u00e1tico pausado por falha. Resgate manualmente para retomar.';
       return;
     }
     if (running) {
@@ -247,7 +320,7 @@
     next.textContent = `Próximo resgate: ${at.toLocaleTimeString('pt-BR')} (${settings.minutes} min)`;
     timer = setTimeout(() => {
       timer = null;
-      if (settings.auto && !stopped) return claim();
+      if (settings.auto && !stopped && !settings.paused) return claim();
     }, ms);
   }
 
@@ -360,12 +433,15 @@
           if (!result.empty) quests++;
         }
       }
+      if (settings.paused) {
+        settings.paused = false;
+        persist();
+      }
       show(summary() || 'Nada pronto para resgatar agora', 'ok');
     } catch (err) {
       const partial = summary();
       // Sem tentativas automáticas após uma falha, evitando chamadas repetidas.
-      settings.auto = false;
-      autoInput.checked = false;
+      settings.paused = true;
       persist();
       show(`Erro em ${stage}: ${err instanceof Error ? err.message : 'Falha inesperada.'}${partial ? ' | Confirmado: ' + partial : ''}`, 'error');
     } finally {
@@ -378,6 +454,7 @@
   button.addEventListener('click', claim);
   autoInput.addEventListener('change', () => {
     settings.auto = autoInput.checked === true;
+    if (settings.auto) settings.paused = false;
     persist();
     schedule();
   });
@@ -401,5 +478,6 @@
     schedule();
   });
 
+  persist();
   schedule();
 })();

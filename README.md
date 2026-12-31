@@ -6,16 +6,16 @@ Coleção de userscripts de João Mello (@mxrvit) para jogos idle de navegador.
 
 | Jogo | Script | Versão | Instalação |
 | --- | --- | --- | --- |
-| Idle Poke Moon | Moon Rewards | 1.0.2 | [Raw .user.js](https://raw.githubusercontent.com/melloxyz/idle-userscripts/main/scripts/idle-poke-moon/moon-rewards.user.js) |
+| Idle Poke Moon | Moon Rewards | 1.0.3 | [Raw .user.js](https://raw.githubusercontent.com/melloxyz/idle-userscripts/main/scripts/idle-poke-moon/moon-rewards.user.js) |
 
 ### Moon Rewards
 
-Resgata missões e trilhas do Moon Pass e, opcionalmente, diárias e semanais prontas. Modo manual ou automático (2 a 120 minutos), desativado por padrão. Não compra níveis, trilhas ou outros itens. Outfits com escolha de versão continuam manuais. Arraste o cabeçalho para mover o painel; a posição é salva localmente.
+Resgata missões e trilhas do Moon Pass e, opcionalmente, diárias e semanais prontas. Modo manual ou automático (2 a 120 minutos), ativado por padrão a cada 5 minutos (em cada perfil onde o script for instalado). Na migração da 1.0.2, o novo padrão é aplicado uma vez, preservando a preferência de diárias/semanais e a posição. Não compra níveis, trilhas ou outros itens. Outfits com escolha de versão continuam manuais. Arraste o cabeçalho para mover o painel; a posição é salva localmente. O botão de fechar oculta o painel sem desligar o automático. Erros pausam a execução sem desativar a preferência; um resgate manual bem-sucedido ou reativação do automático retoma o ciclo. O painel informa se o armazenamento local falhou.
 
 - **Tampermonkey:** abra o link Raw e confirme a instalação na extensão.
 - **MoonTools:** copie o link Raw para Ajustes → Automações.
 - **Privacidade:** o script usa a sessão do próprio jogo e envia requisições somente para o domínio oficial. Não registra nem transmite credenciais a terceiros.
-- **Validação:** 13 cenários simulados na v1.0.0 e 6 testes de regressão na v1.0.2; integração real ainda não validada.
+- **Validação:** 13 cenários simulados na v1.0.0 e 12 testes de regressão na v1.0.3; integração real ainda não validada.
 
 O uso depende da autorização do jogo. Consulte os [termos do Idle Poke Moon](https://idlepokemoon.com.br/termos). Projeto independente, sem afiliação oficial.
 

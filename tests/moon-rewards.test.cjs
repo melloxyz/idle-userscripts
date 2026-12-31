@@ -5,10 +5,11 @@ const fs=require('node:fs');
 const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../scripts/idle-poke-moon/moon-rewards.user.js'),'utf8');
 
-function boot(mode='dock', savedPosition) {
+function boot(mode='dock', savedPosition, options={}) {
   const elements=[], calls=[], buttons=[], appended=[], storage=new Map([['pmi_token','mock-only']]);
+  for(const [k,v] of Object.entries(options.saved||{}))storage.set(k,JSON.stringify(v));
   if(savedPosition)storage.set('mxrvit.moonRewards.position.v1',JSON.stringify(savedPosition));
-  const windowEvents={};
+  const windowEvents={},timers=new Map();let seq=0;
   class Element {
     constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.listeners={};this.style={};this.dataset={};this.hidden=false;const classes=new Set();this.classList={add:x=>classes.add(x),contains:x=>classes.has(x)};elements.push(this)}
     append(...els){for(const e of els){this.children.push(e);e.parentNode=this;appended.push(e)}}
@@ -20,10 +21,11 @@ function boot(mode='dock', savedPosition) {
   }
   const body=new Element('body'),head=new Element('head');
   const document={body,head,createElement:t=>new Element(t),getElementById:id=>elements.find(e=>e.id===id)};
-  const ctx={document,location:new URL('https://idlepokemoon.com.br/play'),URL,AbortController,Date,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},innerWidth:900,innerHeight:700,setTimeout:()=>1,clearTimeout(){},addEventListener(k,v){windowEvents[k]=v},fetch:async(url,opts)=>{
+  const ctx={document,location:new URL('https://idlepokemoon.com.br/play'),URL,AbortController,Date,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>{if(options.storageError)throw Error('quota');storage.set(k,v)}},innerWidth:900,innerHeight:700,setTimeout:(fn,ms)=>{timers.set(++seq,{fn,ms});return seq},clearTimeout(id){timers.delete(id)},addEventListener(k,v){windowEvents[k]=v},fetch:async(url,opts)=>{
     const p=new URL(url),data=opts.body?JSON.parse(opts.body):null;
     assert.equal(p.origin,'https://idlepokemoon.com.br');
     calls.push(data?.action||p.pathname);
+    if(options.fail && data?.action==='moonClaimMissions')return {ok:false,status:503};
     const body=data?.action==='moonClaimMissions'?{missoes:{mp:40}}:data?.action==='moonClaimAll'?{resgatados:[['free',1]]}:p.pathname==='/api/quests'?{lista:[{id:1,pronta:true,resgatada:false,travada:false},{id:2,pronta:true,resgatada:true,travada:false},{id:3,pronta:true,resgatada:false,travada:true}]}:{ok:true};
     if(data?.action==='questclaim')assert.equal(data.id,1);
     return {ok:true,status:200,json:async()=>body};
@@ -40,7 +42,7 @@ function boot(mode='dock', savedPosition) {
   }};
   vm.createContext(ctx);
   vm.runInContext(source,ctx);
-  return {document,ctx,calls,buttons,storage,windowEvents,panel:document.getElementById('moon-rewards-panel'),elements,rerun:()=>vm.runInContext(source,ctx)};
+  return {document,ctx,calls,buttons,storage,windowEvents,timers,panel:document.getElementById('moon-rewards-panel'),elements,rerun:()=>vm.runInContext(source,ctx)};
 }
 
 test('dock controls a mounted, positioned panel on every click',()=>{
@@ -90,4 +92,55 @@ test('stored position is restored and clamped to the viewport',()=>{
   r.ctx.innerWidth=450;r.ctx.innerHeight=400;
   r.windowEvents.resize();
   assert.equal(r.panel.style.left,'142px');assert.equal(r.panel.style.top,'52px');
+});
+
+const PREF='mxrvit.moonRewards.settings.v2';
+const OLD='mxrvit.moonRewards.settings.v1';
+const byId=(r,id)=>r.document.getElementById('moon-rewards-'+id);
+test('new version defaults to automatic every five minutes on each session',()=>{
+  for(let i=0;i<3;i++){
+    const r=boot('dock',undefined,{saved:i===0?{[OLD]:{auto:false,minutes:15,quests:false}}:{}});
+    assert.equal(byId(r,'auto').checked,true);
+    assert.equal(byId(r,'interval').value,'5');
+    assert.equal([...r.timers.values()][0].ms,300000);
+    assert.equal(JSON.parse(r.storage.get(PREF)).auto,true);
+    if(i===0)assert.equal(byId(r,'quests').checked,false);
+  }
+});
+test('explicit preferences survive script reload independently',()=>{
+  const r=boot();byId(r,'interval').value='12';byId(r,'interval').listeners.change();
+  byId(r,'auto').checked=false;byId(r,'auto').listeners.change();
+  const next=boot('dock',undefined,{saved:{[PREF]:JSON.parse(r.storage.get(PREF))}});
+  assert.equal(byId(next,'interval').value,'12');
+  assert.equal(byId(next,'auto').checked,false);
+  assert.equal(next.timers.size,0);
+});
+test('API failure pauses execution without losing automatic preference; pause survives reload',async()=>{
+  const r=boot('dock',undefined,{fail:true});
+  await byId(r,'now').listeners.click();
+  assert.equal(byId(r,'auto').checked,true);
+  assert.equal(r.timers.size,0);
+  const saved=JSON.parse(r.storage.get(PREF));
+  assert.equal(saved.auto,true);assert.equal(saved.paused,true);
+  const next=boot('dock',undefined,{saved:{[PREF]:saved}});
+  assert.equal(next.timers.size,0);
+  assert.match(byId(next,'next').textContent,/pausad/i);
+  await byId(next,'now').listeners.click();
+  assert.equal(JSON.parse(next.storage.get(PREF)).paused,false);
+  assert.equal([...next.timers.values()][0].ms,300000);
+});
+test('closing dock panel does not stop automatic timer and it opens again',()=>{
+  const r=boot(); r.buttons[0]();
+  byId(r,'close').listeners.click();
+  assert.equal(r.panel.hidden,true);assert.equal(r.timers.size,1);
+  r.buttons[0]();assert.equal(r.panel.hidden,false);
+});
+test('standalone close provides a way to reopen the panel',()=>{
+  const r=boot('absent');byId(r,'close').listeners.click();
+  assert.equal(r.panel.hidden,true);assert.equal(byId(r,'reopen').hidden,false);
+  byId(r,'reopen').listeners.click();assert.equal(r.panel.hidden,false);
+});
+test('storage write failure remains visible after scheduling',()=>{
+  const r=boot('dock',undefined,{storageError:true});
+  assert.match(byId(r,'saved').textContent,/n[aã]o (foi|salv)|sess[aã]o/i);
 });
